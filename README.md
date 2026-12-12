@@ -1,131 +1,30 @@
-# Whirlpool Sixth Sense for Home Assistant
+# Whirlpool Sixth Sense for Home Assistant (v2.0.0)
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
 
-This is a custom Home Assistant integration for Whirlpool Sixth Sense appliances.
-
-Specifically, this integration has been developed and tested for the **Whirlpool W9 OS2 4S1 P** (W9 line pyrolytic steam oven), but it is designed to be compatible with other Whirlpool Sixth Sense ovens and appliances using similar communication protocols.
+Clean Home Assistant custom integration for European **Whirlpool 6th Sense W9** smart ovens (developed and tested on **Whirlpool W9 OS2 4S1 P**, `DDM_COOKING_BIO_SELF_CLEAN_STEAM_TOURMALINE_V1`), built cleanly on top of upstream [`whirlpool-sixth-sense==2.2.0`](https://github.com/abmantis/whirlpool-sixth-sense) without vendoring the library.
 
 > [!WARNING]
-> This is NOT an official extension. This integration is provided "as is", without warranty of any kind. By using this integration, the user accepts all risks, including potential damage to the appliance or loss of data.
+> This is NOT an official integration. Use at your own risk regarding appliance control and safety. Remember that EU Whirlpool ovens require **Remote Control** to be enabled on the physical oven panel before accepting remote cook start commands.
 
 ## Credits
-This work is heavily based on the incredible work by [@abmantis](https://github.com/abmantis) in the [whirlpool-sixth-sense](https://github.com/abmantis/whirlpool-sixth-sense) repository. Many thanks to him for the reverse engineering and initial implementation!
+Built on top of [`abmantis/whirlpool-sixth-sense`](https://github.com/abmantis/whirlpool-sixth-sense) by [@abmantis](https://github.com/abmantis) and contributors — inheriting OAuth reauth, WebSocket push, and the 5-minute REST keepalive directly from the upstream PyPI package.
+
+## What's New in v2.0.0
+- **Zero vendoring:** depends directly on `whirlpool-sixth-sense==2.2.0` (already shipped in Home Assistant Core 2026.12+).
+- **Stable connection:** automatic 5-minute REST keepalive, clean WebSocket disconnect on unload, `ConfigEntryNotReady` / `ConfigEntryAuthFailed` handling, and `reauth` flow.
+- **Full Tourmaline W9 entity set (Italian & English translations):**
+  - `climate` — oven temperature (`20–250 °C`), on/off, and EU cooking modes (*Statico*, *Cottura ventilata*, *Grill*, *Turbo grill*, *Maxi cooking*, *Mantenere in caldo*, *Termoventilato*, *Vapore*, *Speciale lievitazione*, *Preriscaldamento veloce*), including 1-hour default timer on HA start and real state sync even when started from the oven panel.
+  - `light` — interior cavity light.
+  - `switch` — control panel lock (*Blocco tasti*).
+  - `sensor` — cavity state, internal temperature (`OpStatusRawTemp`), remaining minutes (`TimeStatusCookTimeRemaining`), formatted `HH:MM:SS` timer display, timer status, estimated completion timestamp, water tank level (%).
+  - `binary_sensor` — door open, pyrolytic door lock, remote control enabled (`XCat_RemoteSetRemoteControlEnable`), meat probe (disabled by default).
+  - `number` — cooking timer (minutes) and display brightness (%).
+  - `button` — immediate stop + quick timer adjustments (`-30m`, `-15m`, `+15m`, `+30m`).
+  - Redacted **Diagnostics** download from HA UI.
 
 ## Installation
-1. Install [HACS](https://hacs.xyz/).
-2. Add this repository as a custom repository in HACS.
-3. Search for "Whirlpool Sixth Sense" and install it.
-4. Restart Home Assistant.
-5. Go to Settings -> Devices & Services -> Add Integration and search for "Whirlpool Sixth Sense".
-
-## Configuration
-During the configuration flow, you will be asked for:
-- **Device Name**: The name you want to give to your appliance (e.g., "Forno"). All entities will be prefixed with this name.
-- **Email/Password**: Your Whirlpool account credentials.
-- **Region**: Select your region (EU or US).
-
-## User Interface
-Below is an example of a Lovelace card configuration for the oven, which looks like this:
-
-![Oven UI Control](oven_ui.png)
-
-### Lovelace Code
-```yaml
-type: custom:vertical-stack-in-card
-title: Forno
-cards:
-  - type: grid
-    columns: 2
-    square: false
-    cards:
-      - type: custom:mushroom-climate-card
-        entity: climate.forno
-        name: Temp.
-        show_temperature_control: true
-        hvac_modes:
-          - "off"
-          - heat
-        collapsible_controls: true
-        tap_action:
-          action: more-info
-      - type: tile
-        entity: climate.forno
-        name: Modalità
-        icon: ""
-        hide_state: true
-        vertical: false
-        features:
-          - style: dropdown
-            type: climate-preset-modes
-            preset_modes:
-              - Statico
-              - Cottura ventilata
-              - Grill
-              - Turbo grill
-              - Maxi cooking
-              - Mantenere in caldo
-              - Termoventilato
-              - Vapore
-              - Speciale lievitazione
-              - Preriscaldamento veloce
-              - none
-        features_position: inline
-  - type: horizontal-stack
-    cards:
-      - type: custom:mushroom-template-card
-        entity: sensor.forno_forno_timer_display
-        primary: "Residuo: {{ states('sensor.forno_forno_timer_display') }}"
-        secondary: >
-          {% set timer = states('sensor.forno_forno_timer_display') %} {% if
-          timer != '00:00:00' and timer not in ['unknown', 'unavailable',
-          'none'] %}
-            {# Estraiamo ore e minuti dal formato HH:MM:SS #}
-            {% set parts = timer.split(':') %}
-            {% set ore = parts[0] | int %}
-            {% set minuti = parts[1] | int %}
-            {% set total_minuti = (ore * 60) + minuti %}
-            Fine alle {{ (now() + timedelta(minutes=total_minuti)).strftime('%H:%M') }}
-          {% else %}
-            Timer non attivo
-          {% endif %}
-        icon: mdi:timer-outline
-        tap_action:
-          action: more-info
-        color: |
-          {% if states('sensor.forno_forno_timer_display') != '00:00:00' %}
-            orange
-          {% else %}
-            blue
-          {% endif %}
-        features_position: bottom
-  - type: horizontal-stack
-    cards:
-      - type: custom:mushroom-light-card
-        entity: switch.forno_luce
-        name: Luce
-        use_light_color: true
-      - type: custom:mushroom-entity-card
-        entity: sensor.forno_forno_stato
-        name: Azione
-        icon: mdi:chef-hat
-  - type: custom:mushroom-chips-card
-    alignment: center
-    chips:
-      - type: entity
-        entity: button.forno_timer_30m_subtract
-        name: "-30m"
-        content_info: name
-      - type: entity
-        entity: button.forno_timer_15m_subtract
-        name: "-15m"
-        content_info: name
-      - type: entity
-        entity: button.forno_timer_15m_add
-        name: +15m
-        content_info: name
-      - type: entity
-        entity: button.forno_timer_30m_add
-        name: +30m
-        content_info: name
-```
+1. Add this repository as a custom repository in HACS / Marketplace.
+2. Install **Whirlpool Sixth Sense** and restart Home Assistant.
+3. Go to **Settings → Devices & Services → Add Integration** and search for **Whirlpool Sixth Sense**.
+4. Enter your Whirlpool account email, password, region (`EU`/`US`), and brand (`Whirlpool`).

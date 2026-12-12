@@ -1,0 +1,114 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "region": "Region",
+          "brand": "Brand"
+        }
+      },
+      "reauth_confirm": {
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect",
+      "invalid_auth": "Invalid authentication",
+      "account_locked": "Account locked",
+      "unknown": "Unexpected error"
+    },
+    "abort": {
+      "already_configured": "Device is already configured",
+      "reauth_successful": "Re-authentication was successful"
+    }
+  },
+  "entity": {
+    "light": {
+      "oven_light": {
+        "name": "Light"
+      }
+    },
+    "switch": {
+      "control_lock": {
+        "name": "Control lock"
+      }
+    },
+    "sensor": {
+      "oven_state": {
+        "name": "State",
+        "state": {
+          "standby": "Standby",
+          "preheating": "Preheating",
+          "cooking": "Cooking",
+          "complete": "Complete"
+        }
+      },
+      "current_temperature": {
+        "name": "Temperature"
+      },
+      "remaining_minutes": {
+        "name": "Remaining minutes"
+      },
+      "cook_end_time": {
+        "name": "Cook end time"
+      },
+      "timer_display": {
+        "name": "Timer display"
+      },
+      "timer_state": {
+        "name": "Timer state",
+        "state": {
+          "standby": "Standby",
+          "running": "Running",
+          "completed": "Completed"
+        }
+      },
+      "water_tank_level": {
+        "name": "Water tank level"
+      }
+    },
+    "binary_sensor": {
+      "door": {
+        "name": "Door"
+      },
+      "door_locked": {
+        "name": "Door lock"
+      },
+      "remote_control": {
+        "name": "Remote control"
+      },
+      "meat_probe": {
+        "name": "Meat probe"
+      }
+    },
+    "number": {
+      "cook_timer": {
+        "name": "Timer"
+      },
+      "display_brightness": {
+        "name": "Display brightness"
+      }
+    },
+    "button": {
+      "stop": {
+        "name": "Stop"
+      },
+      "timer_sub_30m": {
+        "name": "Timer -30m"
+      },
+      "timer_sub_15m": {
+        "name": "Timer -15m"
+      },
+      "timer_add_15m": {
+        "name": "Timer +15m"
+      },
+      "timer_add_30m": {
+        "name": "Timer +30m"
+      }
+    }
+  }
+}

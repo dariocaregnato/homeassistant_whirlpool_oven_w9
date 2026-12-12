@@ -1,62 +1,70 @@
-"""Platform for button integration."""
-import logging
-from typing import Any
+"""Button platform for Whirlpool Sixth Sense ovens."""
+
+from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-# Local import hacking
-from .whirlpool.oven import Oven, Cavity
-from .const import DOMAIN, BRAND
+from . import WhirlpoolConfigEntry
+from .entity import WhirlpoolOvenEntity
+from .oven_adapter import TourmalineOvenAdapter
 
-LOGGER = logging.getLogger(__name__)
+TIMER_ADJUSTMENTS: tuple[tuple[int, str, str], ...] = (
+    (-30, "timer_sub_30m", "timer_sub_30m"),
+    (-15, "timer_sub_15m", "timer_sub_15m"),
+    (15, "timer_add_15m", "timer_add_15m"),
+    (30, "timer_add_30m", "timer_add_30m"),
+)
 
-ADJUSTMENTS = [-30, -15, 15, 30]
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: WhirlpoolConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the button platform."""
-    data = hass.data[DOMAIN][entry.entry_id]
-    manager = data["manager"]
-
-    entities = []
-    for oven in manager.ovens:
-        for mins in ADJUSTMENTS:
-            entities.append(WhirlpoolTimerButton(oven, mins))
-    
+    """Set up Whirlpool oven buttons."""
+    entities: list[ButtonEntity] = []
+    for oven in entry.runtime_data.ovens:
+        entities.append(WhirlpoolOvenStopButton(oven))
+        for minutes, unique_suffix, translation_key in TIMER_ADJUSTMENTS:
+            entities.append(
+                WhirlpoolTimerAdjustButton(
+                    oven, minutes, unique_suffix, translation_key
+                )
+            )
     async_add_entities(entities)
 
-class WhirlpoolTimerButton(ButtonEntity):
-    """Button to adjust timer duration relatively."""
 
-    def __init__(self, oven: Oven, minutes: int) -> None:
-        """Initialize the button."""
-        self._oven = oven
-        self._minutes = minutes
-        sign = "+" if minutes > 0 else ""
-        action = "add" if minutes > 0 else "sub"
-        action_label = "Add" if minutes > 0 else "Subtract"
-        self._attr_name = f"{oven.name} Timer {abs(minutes)}m {action_label}"
-        self._attr_unique_id = f"{oven.said}_timer_{action}_{abs(minutes)}m"
-        self._attr_icon = "mdi:timer-plus" if minutes > 0 else "mdi:timer-minus"
+class WhirlpoolOvenStopButton(WhirlpoolOvenEntity, ButtonEntity):
+    """Button to immediately stop cooking."""
 
-    @property
-    def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._oven.said)},
-            name=self._oven.name,
-            manufacturer=BRAND,
-            model=self._oven.appliance_info.data_model,
-        )
+    _attr_translation_key = "stop"
+    _attr_icon = "mdi:stop-circle-outline"
+
+    def __init__(self, oven: TourmalineOvenAdapter) -> None:
+        super().__init__(oven, "stop")
 
     async def async_press(self) -> None:
-        """Handle the button press."""
-        current_seconds = self._oven.get_cook_time() or 0
-        new_seconds = max(0, current_seconds + (self._minutes * 60))
-        await self._oven.set_cook_duration(new_seconds)
+        self._ensure_ok(await self._oven.stop_cook())
+
+
+class WhirlpoolTimerAdjustButton(WhirlpoolOvenEntity, ButtonEntity):
+    """Button to add or subtract minutes from the cooking timer."""
+
+    def __init__(
+        self,
+        oven: TourmalineOvenAdapter,
+        minutes: int,
+        unique_suffix: str,
+        translation_key: str,
+    ) -> None:
+        super().__init__(oven, unique_suffix)
+        self._minutes = minutes
+        self._attr_translation_key = translation_key
+        self._attr_icon = "mdi:timer-plus" if minutes > 0 else "mdi:timer-minus"
+
+    async def async_press(self) -> None:
+        current = self._oven.cook_time_remaining_seconds
+        new_seconds = max(0, current + (self._minutes * 60))
+        self._ensure_ok(await self._oven.set_cook_duration(new_seconds))

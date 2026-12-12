@@ -1,100 +1,116 @@
-"""Platform for number integration."""
-import logging
-from homeassistant.components.number import NumberEntity
-from homeassistant.config_entries import ConfigEntry
+"""Number platform for Whirlpool Sixth Sense ovens."""
+
+from __future__ import annotations
+
+import asyncio
+import math
+
+from homeassistant.components.number import (
+    NumberDeviceClass,
+    NumberEntity,
+    NumberMode,
+)
+from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTime
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-# Local import hacking
-from .whirlpool.oven import Oven, Cavity, CavityState
-from .const import DOMAIN, BRAND
+from . import WhirlpoolConfigEntry
+from .entity import WhirlpoolOvenEntity
+from .oven_adapter import TourmalineOvenAdapter
 
-LOGGER = logging.getLogger(__name__)
+TIMER_DEBOUNCE_SECONDS = 2.0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: WhirlpoolConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the number platform."""
-    data = hass.data[DOMAIN][entry.entry_id]
-    manager = data["manager"]
-
-    entities = []
-    for oven in manager.ovens:
-        entities.append(WhirlpoolOvenTimerNumber(oven, Cavity.Upper, "Upper"))
-    
+    """Set up Whirlpool oven number entities."""
+    entities: list[NumberEntity] = []
+    for oven in entry.runtime_data.ovens:
+        entities.append(WhirlpoolOvenTimerNumber(oven))
+        entities.append(WhirlpoolDisplayBrightnessNumber(oven))
     async_add_entities(entities)
 
-import asyncio
 
-class WhirlpoolOvenTimerNumber(NumberEntity):
-    """Representation of an Oven Timer Number entity with duration formatting."""
-    _attr_icon = "mdi:timer"
-    _attr_device_class = "duration"
-    _attr_native_unit_of_measurement = "s"
+class WhirlpoolOvenTimerNumber(WhirlpoolOvenEntity, NumberEntity):
+    """Settable cooking timer duration (in minutes) with debounce."""
+
+    _attr_translation_key = "cook_timer"
+    _attr_icon = "mdi:timer-edit-outline"
+    _attr_device_class = NumberDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
     _attr_native_min_value = 0
-    _attr_native_max_value = 86400  # 24 hours in seconds
+    _attr_native_max_value = 720
     _attr_native_step = 1
-    _attr_mode = "box"
+    _attr_mode = NumberMode.BOX
 
-    def __init__(self, oven: Oven, cavity: Cavity, cavity_name: str) -> None:
-        """Initialize the number entity."""
-        self._oven = oven
-        self._cavity = cavity
-        self._attr_name = f"{oven.name} Timer"
-        self._attr_unique_id = f"{oven.said}_{cavity_name}_timer"
-        self._debounce_task = None
-        self._local_value = None
+    def __init__(self, oven: TourmalineOvenAdapter) -> None:
+        super().__init__(oven, "Upper_timer")
+        self._debounce_task: asyncio.Task[None] | None = None
+        self._pending_minutes: float | None = None
+
+    def _handle_oven_update(self) -> None:
+        if self._debounce_task is None:
+            self._pending_minutes = None
+            super()._handle_oven_update()
+
+    async def async_will_remove_from_hass(self) -> None:
+        if self._debounce_task is not None:
+            self._debounce_task.cancel()
+            self._debounce_task = None
+        await super().async_will_remove_from_hass()
 
     @property
-    def device_info(self) -> DeviceInfo:
-        return DeviceInfo(
-            identifiers={(DOMAIN, self._oven.said)},
-            name=self._oven.name,
-            manufacturer=BRAND,
-            model=self._oven.appliance_info.data_model,
+    def native_value(self) -> float:
+        if self._pending_minutes is not None:
+            return self._pending_minutes
+        seconds = self._oven.cook_time_remaining_seconds
+        return float(math.ceil(seconds / 60)) if seconds > 0 else 0.0
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._pending_minutes = value
+        self.async_write_ha_state()
+
+        if self._debounce_task is not None:
+            self._debounce_task.cancel()
+
+        self._debounce_task = self.hass.async_create_task(
+            self._async_debounced_set(int(round(value)))
         )
 
-    def _register_callback(self):
-        def update():
-            # If we aren't currently debouncing, update from server
-            if self._debounce_task is None:
-                self._local_value = None
-                self.schedule_update_ha_state()
-        self._oven.register_attr_callback(update)
+    async def _async_debounced_set(self, minutes: int) -> None:
+        try:
+            await asyncio.sleep(TIMER_DEBOUNCE_SECONDS)
+            await self._oven.set_cook_duration(minutes * 60)
+        except asyncio.CancelledError:
+            return
+        finally:
+            self._debounce_task = None
+            self._pending_minutes = None
+            self.async_write_ha_state()
 
-    async def async_added_to_hass(self) -> None:
-        self._register_callback()
+
+class WhirlpoolDisplayBrightnessNumber(WhirlpoolOvenEntity, NumberEntity):
+    """Display brightness percentage control."""
+
+    _attr_translation_key = "display_brightness"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:brightness-6"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 10
+    _attr_mode = NumberMode.SLIDER
+
+    def __init__(self, oven: TourmalineOvenAdapter) -> None:
+        super().__init__(oven, "display_brightness")
 
     @property
     def native_value(self) -> float | None:
-        """Return the current value in seconds."""
-        if self._local_value is not None:
-             return self._local_value
-             
-        seconds = self._oven.get_cook_time(self._cavity)
-        return seconds if seconds is not None else 0
+        val = self._oven.display_brightness
+        return float(val) if val is not None else None
 
     async def async_set_native_value(self, value: float) -> None:
-        """Set the timer duration with debounce."""
-        self._local_value = value
-        self.async_write_ha_state()
-
-        if self._debounce_task:
-            self._debounce_task.cancel()
-
-        self._debounce_task = asyncio.create_task(self._async_debounced_set(value))
-
-    async def _async_debounced_set(self, value: float) -> None:
-        """Internal method to call the API after a delay."""
-        try:
-            await asyncio.sleep(4.0)  # Increased debounce to 4 seconds as requested
-            await self._oven.set_cook_duration(int(value))
-        except asyncio.CancelledError:
-            pass
-        finally:
-            self._debounce_task = None
-            self._local_value = None
-            self.async_write_ha_state()
+        self._ensure_ok(await self._oven.set_display_brightness(int(round(value))))

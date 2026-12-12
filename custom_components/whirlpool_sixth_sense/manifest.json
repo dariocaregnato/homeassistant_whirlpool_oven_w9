@@ -1,15 +1,12 @@
 {
-    "domain": "whirlpool_sixth_sense",
-    "name": "Whirlpool Sixth Sense",
-    "codeowners": [
-        "@your_github_username"
-    ],
-    "config_flow": true,
-    "documentation": "https://www.home-assistant.io/integrations/whirlpool",
-    "requirements": [],
-    "ssdp": [],
-    "zeroconf": [],
-    "homekit": {},
-    "dependencies": [],
-    "version": "1.0.0"
+  "domain": "whirlpool_sixth_sense",
+  "name": "Whirlpool Sixth Sense",
+  "codeowners": ["@dariocaregnato"],
+  "config_flow": true,
+  "documentation": "https://github.com/dariocaregnato/homeassistant_whirlpool_oven_w9",
+  "integration_type": "hub",
+  "iot_class": "cloud_push",
+  "loggers": ["whirlpool", "custom_components.whirlpool_sixth_sense"],
+  "requirements": ["whirlpool-sixth-sense==2.2.0"],
+  "version": "2.0.0"
 }
